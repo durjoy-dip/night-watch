@@ -163,6 +163,96 @@ def test_winning_decision_reasons_only_mixed_severities_capacity_override_and_fr
             ]
             assert r_dec_multi["actions"] == [{"type": "FREEZE", "account_id": "A-1"}]
 
+
+def test_906pm_none_exclusion_with_multiple_winning_reasons_and_none_fallback():
+    """Official 9:06 PM clarification: after filtering to winning-decision rules, exclude NONE if any
+    non-NONE winning reason remains (whether NONE came first, middle, or last); otherwise return ['NONE']."""
+    async def run():
+        app = create_app()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as c:
+            start = {
+                "session_id": "S-906-none",
+                "seq": 1,
+                "type": "SESSION_START",
+                "ts": _ts(0),
+                "received_at": _ts(0),
+                "config": {
+                    "night_start": "2026-12-10T22:00:00+06:00",
+                    "night_end": "2026-12-11T04:00:00+06:00",
+                    "hold_capacity_per_hour": 10,
+                    "gap_timeout_ms": 1500,
+                    "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 100000}],
+                    "rules": {
+                        "version": "V-906",
+                        "default": {"decision": "APPROVE", "reason": "NONE"},
+                        "rules": [
+                            {
+                                "id": "R-1-hold-none-first",
+                                "priority": 10,
+                                "enabled": True,
+                                "text": "If the amount is at least 100 Taka, hold it for the analysts with no fraud reason, and keep checking the rest.",
+                            },
+                            {
+                                "id": "R-2-hold-none-second",
+                                "priority": 20,
+                                "enabled": True,
+                                "text": "If the amount is at least 200 Taka, hold it for the analysts with no fraud reason, and keep checking the rest.",
+                            },
+                            {
+                                "id": "R-3-hold-scam",
+                                "priority": 30,
+                                "enabled": True,
+                                "text": "If the amount is at least 500 Taka, hold it for the analysts as a social engineering scam, and keep checking the rest.",
+                            },
+                            {
+                                "id": "R-4-hold-none-trailing",
+                                "priority": 40,
+                                "enabled": True,
+                                "text": "If the amount is at least 500 Taka, hold it for the analysts with no fraud reason, and keep checking the rest.",
+                            },
+                            {
+                                "id": "R-5-hold-mule",
+                                "priority": 50,
+                                "enabled": True,
+                                "text": "If the amount is at least 1000 Taka, hold it for the analysts as mule activity, and keep checking the rest.",
+                            },
+                        ],
+                    },
+                },
+            }
+            assert (await c.post("/decide", json=start)).status_code == 200
+
+            # Multiple winning HOLD rules all having NONE -> returns ["NONE"]
+            r_all_none = (await c.post("/decide", json=_transfer("S-906-none", 2, amount=300, ts_sec=10, recv_sec=10))).json()
+            assert r_all_none["decision"] == "HOLD"
+            assert r_all_none["matched_rules"] == ["R-1-hold-none-first", "R-2-hold-none-second"]
+            assert r_all_none["reason_codes"] == ["NONE"]
+
+            # Winning HOLD rules have [NONE, NONE, SOCIAL_ENGINEERING_SCAM, NONE] -> excludes NONE -> ["SOCIAL_ENGINEERING_SCAM"]
+            r_one_real = (await c.post("/decide", json=_transfer("S-906-none", 3, amount=700, ts_sec=20, recv_sec=20))).json()
+            assert r_one_real["decision"] == "HOLD"
+            assert r_one_real["matched_rules"] == [
+                "R-1-hold-none-first",
+                "R-2-hold-none-second",
+                "R-3-hold-scam",
+                "R-4-hold-none-trailing",
+            ]
+            assert r_one_real["reason_codes"] == ["SOCIAL_ENGINEERING_SCAM"]
+
+            # Winning HOLD rules have [NONE, NONE, SOCIAL_ENGINEERING_SCAM, NONE, MULE_ACTIVITY] -> ["SOCIAL_ENGINEERING_SCAM", "MULE_ACTIVITY"]
+            r_two_real = (await c.post("/decide", json=_transfer("S-906-none", 4, amount=1500, ts_sec=30, recv_sec=30))).json()
+            assert r_two_real["decision"] == "HOLD"
+            assert r_two_real["matched_rules"] == [
+                "R-1-hold-none-first",
+                "R-2-hold-none-second",
+                "R-3-hold-scam",
+                "R-4-hold-none-trailing",
+                "R-5-hold-mule",
+            ]
+            assert r_two_real["reason_codes"] == ["SOCIAL_ENGINEERING_SCAM", "MULE_ACTIVITY"]
+
+    asyncio.run(run())
+
     asyncio.run(run())
 
 

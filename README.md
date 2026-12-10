@@ -37,7 +37,7 @@ Night Watch is a deterministic, single-instance stateful HTTP rule engine for By
   - Disabled rules (`enabled: false`) are skipped completely, including compilation and `facts` reporting.
   - Zero external runtime LLM calls during `/decide`, eliminating network tail latency, rate limits, and non-deterministic translation drift.
 - **`nightwatch/policies.py`** — Outcome aggregation and gap policy functions:
-  1. **Multi-match outcome aggregation (`aggregate_outcomes`, per official organizer clarification)**: `DECLINE > HOLD > APPROVE` strictest-decision selection across reached matches, retaining all matched rule IDs in evaluation order while collecting distinct non-`NONE` `reason_codes` **only from matched rules whose decision equals the winning rule-engine decision** (or `["NONE"]` if those winning rules carry only `NONE`).
+  1. **Multi-match outcome aggregation (`aggregate_outcomes`, per official 8:31 PM & 9:06 PM organizer clarifications)**: `DECLINE > HOLD > APPROVE` strictest-decision selection across reached matches, retaining all matched rule IDs in evaluation order while collecting distinct `reason_codes` **only from matched rules whose decision equals the winning rule-engine decision**, excluding `NONE` whenever any non-`NONE` winning reason remains and returning `["NONE"]` when no non-`NONE` winning reason remains.
   2. **Multi-hole gap deadline (`gap_policy`)**: earliest higher valid admission timestamp plus `gap_timeout_ms` covers missing slots below the lowest buffered sequence, bounding multi-hole gaps to a single timeout wait.
 
 ---
