@@ -16,6 +16,10 @@ def test_severity_winning_reason_filtering_and_default():
     assert aggregate_outcomes(default, outcomes) == ("DECLINE", ["ACCOUNT_TAKEOVER", "SOCIAL_ENGINEERING_SCAM"])
     assert aggregate_outcomes(default, outcomes[:2]) == ("HOLD", ["MULE_ACTIVITY"])
     assert aggregate_outcomes(default, [{"decision": "HOLD", "reason": "MULE_ACTIVITY"}, {"decision": "DECLINE", "reason": "NONE"}]) == ("DECLINE", ["NONE"])
+    assert aggregate_outcomes(default, [{"decision": "DECLINE", "reason": "NONE"}, {"decision": "DECLINE", "reason": "NONE"}]) == ("DECLINE", ["NONE"])
+    assert aggregate_outcomes(default, [{"decision": "DECLINE", "reason": "NONE"}, {"decision": "DECLINE", "reason": "MULE_ACTIVITY"}, {"decision": "DECLINE", "reason": "NONE"}]) == ("DECLINE", ["MULE_ACTIVITY"])
+    assert aggregate_outcomes(default, [{"decision": "HOLD", "reason": "NONE"}, {"decision": "HOLD", "reason": "CARD_TESTING"}]) == ("HOLD", ["CARD_TESTING"])
+    assert aggregate_outcomes(default, [{"decision": "APPROVE", "reason": "NONE"}, {"decision": "APPROVE", "reason": "CARD_TESTING"}, {"decision": "APPROVE", "reason": "NONE"}]) == ("APPROVE", ["CARD_TESTING"])
     assert aggregate_outcomes(default, [{"decision": "APPROVE", "reason": "NONE"}]) == ("APPROVE", ["NONE"])
 
 
