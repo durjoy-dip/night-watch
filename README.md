@@ -22,7 +22,7 @@ Night Watch is a deterministic, single-instance stateful HTTP rule engine for By
 - **`nightwatch/api.py`** — Starlette ASGI application exposing `GET /health` and `POST /decide`, structured error handling (`{"error":"<CODE>"}`), and slow/error request logging.
 - **`nightwatch/validation.py`** — Strict UTF-8 JSON parsing (rejecting `NaN`/`Infinity`, distinguishing booleans from integers, preserving large integer precision and exact Unicode strings) and wire-contract validation across all 15 event types without overvalidating beyond the published specification.
 - **`nightwatch/sequencing.py`** — Process-local `SessionRegistry` and single-writer per-session `asyncio` processor:
-  - Canonical JSON payload comparison for idempotent duplicate replay (`200` and `422`) vs `409 PAYLOAD_MISMATCH`.
+  - Canonical JSON payload comparison (excluding only top-level `received_at`, while still validating duplicate `received_at >= ts`) for idempotent duplicate replay (`200` and `422`) vs `409 PAYLOAD_MISMATCH`.
   - Out-of-order buffering for `seq > next_seq` and monotonic gap expiry (`config.gap_timeout_ms`) with `409 STALE_SEQ` on late copies of skipped slots.
   - `asyncio.shield` decoupling so client disconnects cannot cancel an admitted commit, gap timer, or sibling duplicate waiter.
   - Post-`SESSION_END` release of heavy history/ledger indexes while preserving committed receipts and sequence watermarks.
@@ -36,8 +36,8 @@ Night Watch is a deterministic, single-instance stateful HTTP rule engine for By
   - Recursive-descent logical condition parser (`both`, `either`, `it is not the case that`, colon/spoken-count groups, ordinal markers, empty groups/lists, and unprefixed chains) paired with catalog grounding and AST validation.
   - Disabled rules (`enabled: false`) are skipped completely, including compilation and `facts` reporting.
   - Zero external runtime LLM calls during `/decide`, eliminating network tail latency, rate limits, and non-deterministic translation drift.
-- **`nightwatch/policies.py`** — Isolated, replaceable policy functions for the two underspecified judging rules:
-  1. **Multi-match outcome aggregation (`aggregate_outcomes`)**: `DECLINE > HOLD > APPROVE` severity across reached matches, collecting distinct non-`NONE` reason codes in first-match evaluation order (or `["NONE"]` if all matched reasons are `NONE`).
+- **`nightwatch/policies.py`** — Outcome aggregation and gap policy functions:
+  1. **Multi-match outcome aggregation (`aggregate_outcomes`, per official organizer clarification)**: `DECLINE > HOLD > APPROVE` strictest-decision selection across reached matches, retaining all matched rule IDs in evaluation order while collecting distinct non-`NONE` `reason_codes` **only from matched rules whose decision equals the winning rule-engine decision** (or `["NONE"]` if those winning rules carry only `NONE`).
   2. **Multi-hole gap deadline (`gap_policy`)**: earliest higher valid admission timestamp plus `gap_timeout_ms` covers missing slots below the lowest buffered sequence, bounding multi-hole gaps to a single timeout wait.
 
 ---

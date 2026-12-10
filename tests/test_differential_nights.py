@@ -7,11 +7,12 @@ import copy
 import random
 from typing import Any
 
+from datetime import datetime, timedelta
+
 import httpx
 
 from nightwatch.api import create_app
 from nightwatch.facts import BUILTINS, FEATURES
-from nightwatch.policies import aggregate_outcomes
 from .oracle_helpers import OUT, IN, event as make_oracle_event, expected_condition, fact_names, reference_fact
 
 
@@ -127,7 +128,17 @@ class SequentialOracle:
                 if r["stop"]:
                     break
 
-        decision, reasons = aggregate_outcomes(self.default, [r["then"] for r in matched])
+        if not matched:
+            decision = self.default["decision"]
+            reasons = [self.default["reason"]]
+        else:
+            rank = {"APPROVE": 0, "HOLD": 1, "DECLINE": 2}
+            decision = max((r["then"]["decision"] for r in matched), key=rank.__getitem__)
+            reasons = list(dict.fromkeys(
+                r["then"]["reason"]
+                for r in matched
+                if r["then"]["decision"] == decision and r["then"]["reason"] != "NONE"
+            )) or ["NONE"]
         if decision == "HOLD" and self.holds_used.get(hour, 0) >= self.hold_cap:
             decision = "APPROVE"
             reasons = ["HOLD_CAPACITY_EXCEEDED"]
@@ -331,9 +342,13 @@ def test_105_seeded_differential_nights_with_waves_duplicates_and_gaps():
             wave = [planned[idx + k] for k in range(wave_size)]
             idx += wave_size
             deliveries = [(seq, ev) for seq, ev, _ in wave]
-            if rng.random() < 0.4:
-                dup_seq, dup_ev = rng.choice(deliveries)
-                deliveries.append((dup_seq, copy.deepcopy(dup_ev)))
+            if rng.random() < 0.45:
+                dup_seq, orig_ev = rng.choice(deliveries)
+                dup_ev = copy.deepcopy(orig_ev)
+                if rng.random() < 0.7:
+                    later = datetime.fromisoformat(dup_ev["received_at"]) + timedelta(seconds=rng.randint(1, 20))
+                    dup_ev["received_at"] = later.isoformat()
+                deliveries.append((dup_seq, dup_ev))
             rng.shuffle(deliveries)
 
             resps = await asyncio.gather(*(client.post("/decide", json=ev) for _, ev in deliveries))

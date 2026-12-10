@@ -198,7 +198,7 @@ def test_priority_codepoint_ties_multi_match_aggregation_stop_and_complete_read_
             # - R-40-after-stop (prio 40): NOT evaluated because R-30 stopped, BUT f.bills_20m IS STILL IN facts!
             r2 = (await c.post("/decide", json=ev2)).json()
             assert r2["decision"] == "DECLINE"
-            assert r2["reason_codes"] == ["CARD_TESTING", "MULE_ACTIVITY"]
+            assert r2["reason_codes"] == ["MULE_ACTIVITY"]
             assert r2["matched_rules"] == ["R-2", "R-20-approve", "R-30-decline"]
             assert r2["actions"] == [{"type": "FREEZE", "account_id": "A-1"}]
             assert list(r2["facts"].keys()) == ["txn.hour", "f.bills_20m"]

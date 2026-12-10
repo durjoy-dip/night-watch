@@ -1,17 +1,22 @@
 from nightwatch.policies import Gap, aggregate_outcomes, gap_policy
 
 
-def test_severity_reason_order_and_default_are_independent():
+def test_severity_winning_reason_filtering_and_default():
     default = {"decision": "HOLD", "reason": "CARD_TESTING"}
     assert aggregate_outcomes(default, []) == ("HOLD", ["CARD_TESTING"])
     outcomes = [
-        {"decision": "APPROVE", "reason": "NONE"},
+        {"decision": "APPROVE", "reason": "DORMANT_REACTIVATION"},
         {"decision": "HOLD", "reason": "MULE_ACTIVITY"},
         {"decision": "DECLINE", "reason": "ACCOUNT_TAKEOVER"},
-        {"decision": "HOLD", "reason": "MULE_ACTIVITY"},
+        {"decision": "HOLD", "reason": "CARD_TESTING"},
+        {"decision": "DECLINE", "reason": "NONE"},
+        {"decision": "DECLINE", "reason": "SOCIAL_ENGINEERING_SCAM"},
+        {"decision": "DECLINE", "reason": "ACCOUNT_TAKEOVER"},
     ]
-    assert aggregate_outcomes(default, outcomes) == ("DECLINE", ["MULE_ACTIVITY", "ACCOUNT_TAKEOVER"])
-    assert aggregate_outcomes(default, outcomes[:1]) == ("APPROVE", ["NONE"])
+    assert aggregate_outcomes(default, outcomes) == ("DECLINE", ["ACCOUNT_TAKEOVER", "SOCIAL_ENGINEERING_SCAM"])
+    assert aggregate_outcomes(default, outcomes[:2]) == ("HOLD", ["MULE_ACTIVITY"])
+    assert aggregate_outcomes(default, [{"decision": "HOLD", "reason": "MULE_ACTIVITY"}, {"decision": "DECLINE", "reason": "NONE"}]) == ("DECLINE", ["NONE"])
+    assert aggregate_outcomes(default, [{"decision": "APPROVE", "reason": "NONE"}]) == ("APPROVE", ["NONE"])
 
 
 def test_gap_deadline_tracks_first_evidence_through_partial_fills():

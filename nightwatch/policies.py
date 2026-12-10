@@ -1,4 +1,4 @@
-"""Replaceable policies for the two underspecified judging decisions."""
+"""Rule outcome aggregation (official 8:31 PM clarification) and multi-hole gap policy."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -8,11 +8,15 @@ _severity = {"APPROVE": 0, "HOLD": 1, "DECLINE": 2}
 
 
 def aggregate_outcomes(default: dict, outcomes: Sequence[dict]) -> tuple[str, list[str]]:
-    """Combine reached matches in evaluation order, or use the entire default."""
+    """Choose strictest decision (DECLINE > HOLD > APPROVE) and reasons only from winning-decision matches."""
     if not outcomes:
         return default["decision"], [default["reason"]]
     decision = max((item["decision"] for item in outcomes), key=_severity.__getitem__)
-    reasons = dict.fromkeys(item["reason"] for item in outcomes if item["reason"] != "NONE")
+    reasons = dict.fromkeys(
+        item["reason"]
+        for item in outcomes
+        if item["decision"] == decision and item["reason"] != "NONE"
+    )
     return decision, list(reasons) or ["NONE"]
 
 

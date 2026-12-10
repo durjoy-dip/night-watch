@@ -16,6 +16,7 @@ from .validation import (
     ApiError,
     canonical_json,
     parse_json_object,
+    validate_duplicate_envelope,
     validate_event_schema,
     validate_routing_identity,
     validate_session_accounts,
@@ -59,17 +60,24 @@ class Session:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run(), name=f"nightwatch-{self.session_id}")
 
-    def check_existing_or_stale(self, seq: int, canonical: str) -> tuple[int, dict[str, Any]] | asyncio.Future[tuple[int, dict[str, Any]]] | None:
+    def check_existing_or_stale(
+        self,
+        seq: int,
+        canonical: str,
+        event: dict[str, Any],
+    ) -> tuple[int, dict[str, Any]] | asyncio.Future[tuple[int, dict[str, Any]]] | None:
         receipt = self.receipts.get(seq)
         if receipt is not None:
             if receipt.canonical != canonical:
                 raise ApiError(409, "PAYLOAD_MISMATCH")
+            validate_duplicate_envelope(event)
             return (receipt.status, receipt.body)
 
         pending = self.pending.get(seq)
         if pending is not None:
             if pending.canonical != canonical:
                 raise ApiError(409, "PAYLOAD_MISMATCH")
+            validate_duplicate_envelope(event)
             return pending.future
 
         if seq < self.next_seq:
@@ -212,7 +220,7 @@ class SessionRegistry:
 
         session = self._sessions.get(session_id)
         if session is not None:
-            existing = session.check_existing_or_stale(seq, canonical)
+            existing = session.check_existing_or_stale(seq, canonical, event)
             if existing is not None:
                 if isinstance(existing, tuple):
                     return existing
