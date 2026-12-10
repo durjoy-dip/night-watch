@@ -52,8 +52,8 @@ VALID_REASONS = frozenset((
     "NONE",
 ))
 
-_TS_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\+06:00$")
-_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_TS_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\+06:00", re.ASCII)
+_DATE_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", re.ASCII)
 
 
 def _reject_constant(val: str) -> Any:
@@ -131,7 +131,7 @@ def _req_enum(mapping: dict[str, Any], key: str, allowed: frozenset[str]) -> str
 def _validate_timestamp(val: Any) -> str:
     if type(val) is not str:
         raise ApiError(400, "INVALID_FIELD")
-    m = _TS_RE.match(val)
+    m = _TS_RE.fullmatch(val)
     if not m:
         raise ApiError(400, "INVALID_FIELD")
     year, month, day, hour, minute, second = (int(g) for g in m.groups())
@@ -147,7 +147,7 @@ def _validate_timestamp(val: Any) -> str:
 def _validate_date(val: Any) -> str:
     if type(val) is not str:
         raise ApiError(400, "INVALID_FIELD")
-    m = _DATE_RE.match(val)
+    m = _DATE_RE.fullmatch(val)
     if not m:
         raise ApiError(400, "INVALID_FIELD")
     year, month, day = (int(g) for g in m.groups())
