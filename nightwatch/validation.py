@@ -72,7 +72,17 @@ def parse_json_object(raw_bytes: bytes) -> dict[str, Any]:
 
 
 def canonical_json(obj: dict[str, Any]) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """Canonical duplicate identity excluding only top-level received_at."""
+    payload = {k: v for k, v in obj.items() if k != "received_at"}
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def validate_duplicate_envelope(event: dict[str, Any]) -> None:
+    """Verify a duplicate delivery still carries a valid top-level received_at >= ts."""
+    ts = _validate_timestamp(_req(event, "ts"))
+    received_at = _validate_timestamp(_req(event, "received_at"))
+    if received_at < ts:
+        raise ApiError(400, "INVALID_FIELD")
 
 
 def _req(mapping: dict[str, Any], key: str) -> Any:

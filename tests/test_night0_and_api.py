@@ -376,12 +376,16 @@ def test_disabled_rules_skip_compilation_and_422_state_transitions():
             bad_start["config"]["rules"]["default"] = {"decision": "HOLD", "reason": "MULE_ACTIVITY"}
             r1 = await c.post("/decide", json=bad_start)
             assert r1.status_code == 422 and r1.json() == {"error": "COMPILATION_FAILED"}
-            # Duplicate of seq 1 replays identical 422
+            # Duplicate of seq 1 (including with a different received_at) replays identical 422
             r1_dup = await c.post("/decide", json=bad_start)
             assert r1_dup.status_code == 422 and r1_dup.json() == {"error": "COMPILATION_FAILED"}
+            diff_recv_start = copy.deepcopy(bad_start)
+            diff_recv_start["received_at"] = _ts(5)
+            r1_dup_recv = await c.post("/decide", json=diff_recv_start)
+            assert r1_dup_recv.status_code == 422 and r1_dup_recv.json() == {"error": "COMPILATION_FAILED"}
             # Different payload on seq 1 returns 409 PAYLOAD_MISMATCH
             diff_start = copy.deepcopy(bad_start)
-            diff_start["received_at"] = _ts(5)
+            diff_start["config"]["hold_capacity_per_hour"] = 99
             r1_conflict = await c.post("/decide", json=diff_start)
             assert r1_conflict.status_code == 409 and r1_conflict.json() == {"error": "PAYLOAD_MISMATCH"}
 
