@@ -395,10 +395,15 @@ def _protect_phrase_internals(s: str) -> str:
     s = re.sub(r"\(([^()]*)\)", _protect_parens, s)
 
     # 2. Parenthetical participial modifiers inside historical features (e.g. ", counting this event too if it qualifies,")
+    def _protect_participial(m: re.Match[str]) -> str:
+        body = m.group(1)
+        trailing = " __pcomma__ " if m.group(2) == "," else " "
+        return f" __pcomma__ {body}{trailing}"
+
     s = re.sub(
-        r",\s*((?:counting|including|excluding|not\s+counting|omitting|leaving\s+out|also\s+counting|taking\s+into\s+account)\s+"
-        r"(?:this|the\s+current|the\s+present)[^,;.]*?)(?:,|\b(?=(?:is|are|was|were|equals?|does|has|have)\b))",
-        r" __pcomma__ \1 __pcomma__ ",
+        r",\s*((?:counting|including|excluding|not\s+counting|not\s+including|omitting|leaving\s+out|also\s+counting|taking\s+into\s+account)\s+"
+        r"(?:this|the\s+current|the\s+present)(?:\s+(?!or\b|and\b)[\w'-]+){0,8}?)(,|\s*(?=\b(?:is|are|was|were|equals?|does|has|have|or|and)\b)|$)",
+        _protect_participial,
         s,
         flags=re.IGNORECASE,
     )
@@ -438,15 +443,17 @@ def _protect_phrase_internals(s: str) -> str:
         s,
         flags=re.IGNORECASE,
     )
-    # Pairwise feature event-type combinations
+    # Pairwise feature event-type combinations (nominal and verbal)
     s = re.sub(
-        r"\b(transfers?)\s+or\s+(logins?|sign[ -]?ins?|mfs\s+cash[ -]?outs?)\b",
+        r"\b((?:made|sent)\s+transfers?|transferred|transfers?)\s+or\s+"
+        r"(log(?:ged|ging)?\s+in|logins?|sign(?:ed)?[ -]?ins?|(?:made\s+)?(?:mfs\s+)?cash(?:ed)?[ -]?outs?)\b",
         r"\1 __or__ \2",
         s,
         flags=re.IGNORECASE,
     )
     s = re.sub(
-        r"\b(logins?|sign[ -]?ins?|mfs\s+cash[ -]?outs?)\s+or\s+(transfers?)\b",
+        r"\b(log(?:ged|ging)?\s+in|logins?|sign(?:ed)?[ -]?ins?|(?:made\s+)?(?:mfs\s+)?cash(?:ed)?[ -]?outs?)\s+or\s+"
+        r"((?:made|sent)\s+transfers?|transferred|transfers?)\b",
         r"\1 __or__ \2",
         s,
         flags=re.IGNORECASE,
@@ -569,12 +576,12 @@ _INTRINSIC_SMALL_RE = re.compile(
 )
 
 _BOUND_PATTERNS = (
-    ("gte", re.compile(r"\bat\s+least\s+(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
-    ("gte", re.compile(r"(?<![\w-])(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\s+__or__\s+(?:more|greater|higher)(?:\s+(times?))?\b", re.IGNORECASE)),
-    ("lte", re.compile(r"\b(?:no\s+more\s+than|at\s+most)\s+(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
-    ("lte", re.compile(r"(?<![\w-])(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\s+__or__\s+(?:less|fewer|lower)(?:\s+(times?))?\b", re.IGNORECASE)),
-    ("gt", re.compile(r"\b(?:more|greater|higher)\s+than\s+(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
-    ("lt", re.compile(r"\b(?:less|fewer|lower)\s+than\s+(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
+    ("gte", re.compile(r"\bat\s+least\s+(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
+    ("gte", re.compile(r"(?<![\w-])(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\s+__or__\s+(?:more|greater|higher)(?:\s+(times?))?\b", re.IGNORECASE)),
+    ("lte", re.compile(r"\b(?:no\s+more\s+than|at\s+most)\s+(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
+    ("lte", re.compile(r"(?<![\w-])(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\s+__or__\s+(?:less|fewer|lower)(?:\s+(times?))?\b", re.IGNORECASE)),
+    ("gt", re.compile(r"\b(?:more|greater|higher)\s+than\s+(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
+    ("lt", re.compile(r"\b(?:less|fewer|lower)\s+than\s+(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
 )
 
 
@@ -582,6 +589,9 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
     s = clause.strip(" ,;.")
     if not s:
         raise CompilationError("Empty condition clause")
+    # Any raw logical conjunction/disjunction or semicolon means this span crosses multiple clauses.
+    if ";" in s or re.search(r"\b(?:and|or)\b", s, flags=re.IGNORECASE):
+        raise CompilationError("Clause contains unsplit logical connector")
 
     # 1. Empty condition groups
     if _EMPTY_ALL_RE.match(s):
@@ -757,7 +767,7 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
         return {"fact": "event.rail", "op": "eq", "value": "INTERNAL"}
 
     m_seg = re.search(
-        r"^(.*?)\b(?:is|are|was|belongs\s+to)\s+(?:in\s+the\s+)?(student|salaried|business|elderly|expat[ -]family|expatriate\s+family|general)(?:\s+(?:segment|customers?|category|group))?\s*$",
+        r"^(.*?)\b(?:is|are|was|belongs\s+to)\s+(?:in\s+the\s+|an?\s+)?(student|salaried|business|elderly|expat[ -]family|expatriate\s+family|general)(?:\s+(?:segment|customers?|category|group))?\s*$",
         s,
         flags=re.IGNORECASE,
     )
@@ -813,11 +823,15 @@ _NOT_PREFIX_RE = re.compile(
 _BOTH_PREFIX_RE = re.compile(r"^both\s+", re.IGNORECASE)
 _EITHER_PREFIX_RE = re.compile(r"^either\s+", re.IGNORECASE)
 
+_ORDINAL_PREFIX_RE = re.compile(
+    r"^(?:first|second|third|fourth|fifth|sixth|firstly|secondly|thirdly)\s*,\s*",
+    re.IGNORECASE,
+)
 _COLON_ANY_HEADER_RE = re.compile(
     r"^(?:(?:any(?:\s+one)?|at\s+least\s+one|one|either(?:\s+one)?)\s+of\s+"
     r"(?:these|the\s+following|(?:(?P<cnt_a>\d+|two|three|four|five|six|seven|eight)\s+)?"
-    r"(?:things|conditions|checks|cases|possibilities|options|ways)(?:\s+[\w']+){0,4})"
-    r"|(?:any|at\s+least)\s+one\s+(?:thing|condition|case)(?:\s+[\w']+){0,4})\s*:\s*",
+    r"(?:things|conditions|checks|cases|possibilities|options|ways))"
+    r"|(?:any|at\s+least)\s+one\s+(?:thing|condition|case))(?:\s+[\w']+){0,5}\s*:\s*",
     re.IGNORECASE,
 )
 _COLON_ALL_HEADER_RE = re.compile(
@@ -852,7 +866,7 @@ def _spoken_int(raw: str | None) -> int | None:
 
 
 def _starts_nested_construct(s: str) -> bool:
-    s = s.lstrip()
+    s = _ORDINAL_PREFIX_RE.sub("", s.lstrip(), count=1)
     return bool(
         _NOT_PREFIX_RE.match(s)
         or _BOTH_PREFIX_RE.match(s)
@@ -890,7 +904,7 @@ def _consume_unit(s: str, literals: dict[str, str], depth: int = 0) -> tuple[dic
     """Consume one complete logical unit (a group, a negation, or a single atomic leaf)."""
     if depth > 24:
         raise CompilationError("Maximum condition nesting depth exceeded")
-    s = s.lstrip(" ")
+    s = _ORDINAL_PREFIX_RE.sub("", s.lstrip(" "), count=1)
     if not s:
         raise CompilationError("Expected condition unit, found end of text")
 
@@ -898,6 +912,18 @@ def _consume_unit(s: str, literals: dict[str, str], depth: int = 0) -> tuple[dic
     if m_not:
         child, rest = _consume_unit(s[m_not.end() :], literals, depth + 1)
         return {"not": child}, rest
+
+    m_any_hdr = _COLON_ANY_HEADER_RE.match(s)
+    if m_any_hdr:
+        expected_cnt = _spoken_int(m_any_hdr.group("cnt_a"))
+        children, rest = _consume_list("any", s[m_any_hdr.end() :], literals, expected_cnt, depth + 1)
+        return {"any": children}, rest
+
+    m_all_hdr = _COLON_ALL_HEADER_RE.match(s)
+    if m_all_hdr:
+        expected_cnt = _spoken_int(m_all_hdr.group("cnt_a") or m_all_hdr.group("cnt_b"))
+        children, rest = _consume_list("all", s[m_all_hdr.end() :], literals, expected_cnt, depth + 1)
+        return {"all": children}, rest
 
     m_both = _BOTH_PREFIX_RE.match(s)
     if m_both:
@@ -915,21 +941,7 @@ def _consume_unit(s: str, literals: dict[str, str], depth: int = 0) -> tuple[dic
         if not m_or:
             raise CompilationError(f"Expected 'or' matching 'either', got: {_restore_phrase_internals(rest)!r}")
         second, rest2 = _consume_unit(rest[m_or.end() :], literals, depth + 1)
-        # Support "either A, B, or C" / "either A or B or C" if extra 'or' only inside explicit 3-way either?
-        # Wait: in "either both A and B or C" or "either A or B", standard binary either consumes two units!
         return {"any": [first, second]}, rest2
-
-    m_any_hdr = _COLON_ANY_HEADER_RE.match(s)
-    if m_any_hdr:
-        expected_cnt = _spoken_int(m_any_hdr.group("cnt_a"))
-        children, rest = _consume_list("any", s[m_any_hdr.end() :], literals, expected_cnt, depth + 1)
-        return {"any": children}, rest
-
-    m_all_hdr = _COLON_ALL_HEADER_RE.match(s)
-    if m_all_hdr:
-        expected_cnt = _spoken_int(m_all_hdr.group("cnt_a") or m_all_hdr.group("cnt_b"))
-        children, rest = _consume_list("all", s[m_all_hdr.end() :], literals, expected_cnt, depth + 1)
-        return {"all": children}, rest
 
     return _consume_leaf_prefix(s, literals)
 

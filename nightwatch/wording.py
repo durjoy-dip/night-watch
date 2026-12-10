@@ -141,7 +141,12 @@ def _historical(s: str, minutes: int) -> str:
 def ground(s: str, original: str) -> str:
     """Resolve one complete fact phrase, with its comparison value removed."""
     s = " ".join(s.strip(" ,:.").split())
-    if has(s, r"\b(?:score|rating|unpublished|unsupported|unlisted)\b"):
+    if has(
+        s,
+        r"\b(?:score|rating|unpublished|unsupported|unlisted|ip\s+address|mac\s+address|"
+        r"latitude|longitude|gps|imei|imsi|operating\s+system|browser|user\s+agent|app\s+version|"
+        r"phone\s+number|email|postal\s+code|zip\s+code|occupation|gender|kyc|cvv|pin\s+code)\b",
+    ):
         return unknown(s)
     minutes = history_window(s)
     if minutes is not None:
@@ -217,7 +222,11 @@ def ground(s: str, original: str) -> str:
     ):
         return "event.rail"
     if has(s, PAYEE):
-        beneficiary = has(s, r"\bbeneficiary\b|\b(?:newly |just )?(?:saved|added|registered) payee\b|\bpayee\b.{0,30}\b(?:saved|added|registered)\b")
+        beneficiary = has(
+            s,
+            r"\bbeneficiar(?:y|ies)\b|\b(?:newly |just )?(?:saved|added|registered)\b.{0,20}\bpayees?\b"
+            r"|\bpayees?\b.{0,30}\b(?:saved|added|registered)\b",
+        )
         prefix = "event.beneficiary." if beneficiary else "event.counterparty."
         if has(s, r"\b(?:name|called|named)\b"):
             return prefix + "name"
@@ -226,7 +235,9 @@ def ground(s: str, original: str) -> str:
         return prefix + "account_id"
     if has(s, r"\b(?:salary|payroll|employer)\b") and has(s, r"\b(?:source|who|from|payer|paid|employer|pays|paying)\b"):
         return "event.source"
-    if has(s, r"\b(?:country|nation)\b") and has(s, r"\b(?:remittance|sent|abroad|origin|source)\b"):
+    if (has(s, r"\b(?:country|nation)\b") and has(s, r"\b(?:remittance|sent|abroad|origin|source)\b")) or (
+        has(s, r"\bremittances?\b") and has(s, r"\b(?:where|from|origin|came)\b")
+    ):
         return "event.source_country"
     if has(s, r"\b(?:verdict|analyst's decision|analysts' decision)\b"):
         if has(s, r"\b(?:sequence|earlier event|referenced event|reference)\b"):
