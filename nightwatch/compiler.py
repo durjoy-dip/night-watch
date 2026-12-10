@@ -968,12 +968,22 @@ def _consume_unit(s: str, literals: dict[str, str], depth: int = 0) -> tuple[dic
 
     m_either = _EITHER_PREFIX_RE.match(s)
     if m_either:
+        branches = []
         first, rest = _consume_unit(s[m_either.end() :], literals, depth + 1)
+        branches.append(first)
+        while True:
+            m_comma = _COMMA_OR_SEMI_RE.match(rest)
+            if m_comma:
+                mid, rest = _consume_unit(rest[m_comma.end() :], literals, depth + 1)
+                branches.append(mid)
+                continue
+            break
         m_or = _OR_SEP_RE.match(rest)
         if not m_or:
             raise CompilationError(f"Expected 'or' matching 'either', got: {_restore_phrase_internals(rest)!r}")
-        second, rest2 = _consume_unit(rest[m_or.end() :], literals, depth + 1)
-        return {"any": [first, second]}, rest2
+        last, rest2 = _consume_unit(rest[m_or.end() :], literals, depth + 1)
+        branches.append(last)
+        return {"any": branches}, rest2
 
     return _consume_leaf_prefix(s, literals)
 

@@ -201,6 +201,16 @@ def ground(s: str, original: str) -> str:
         return "event.customer.last_active_days"
     if has(s, r"\b(?:average|usual|typical)\b") and has(s, r"\bmonthly\b|\bper month\b|\beach month\b|\ba month\b"):
         return "event.customer.avg_monthly_out"
+    if has(s, r"\b(?:amount|payment sum)\b"):
+        return "event.amount"
+    if has(s, r"^(?:the\s+)?(?:id|identifier)\s+of\s+(?:the\s+|this\s+)?customer\b|^(?:the\s+|this\s+)?customer\s+who\b"):
+        return "event.customer.id"
+    if has(s, r"^(?:the\s+|this\s+)?(?:device|handset|phone)\s+used\b|\bwhich\s+(?:device|handset|phone)\b"):
+        return "event.device_id"
+    if has(s, r"\bcard\s+(?:used|id|identifier|number)\b|\bwhich\s+card\b"):
+        return "event.card_id"
+    if has(s, r"^(?:the\s+|this\s+)?(?:mfs\s+)?agent\b|\bwhich\s+(?:mfs\s+)?agent\b"):
+        return "event.agent_id"
     if has(s, r"\b(?:segment|customer category|customer group|customer class|customer type|kind of customer)\b"):
         return "event.customer.segment"
     if has(s, r"\bage(?:d|s)?\b|\bage[ -](?:group|band|bracket|range)\b"):
