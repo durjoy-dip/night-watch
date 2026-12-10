@@ -65,17 +65,25 @@ _ENUM_AGE_BANDS = {
     "60+": "60+",
     "60 __or__ more": "60+",
     "60 or more": "60+",
+    "aged 60 __or__ more": "60+",
+    "aged 60 or more": "60+",
     "60 __or__ older": "60+",
     "60 or older": "60+",
+    "aged 60 __or__ older": "60+",
+    "aged 60 or older": "60+",
     "at least 60": "60+",
+    "aged at least 60": "60+",
     "60 plus": "60+",
 }
 _ENUM_ENTRY_MODES = {
     "online": "ONLINE",
     "pos": "POS",
+    "at pos": "POS",
     "point of sale": "POS",
     "point-of-sale": "POS",
     "a point of sale": "POS",
+    "at a point of sale": "POS",
+    "at point of sale": "POS",
 }
 _ENUM_VERDICTS = {
     "fraud": "FRAUD",
@@ -244,8 +252,11 @@ _OUTCOME_ALLOWED_RESIDUE = frozenset((
     "transfer", "request", "charge", "cash-out", "cashout", "for", "to", "by",
     "our", "bank", "bank's", "analysts", "analyst", "analyst's", "analysts'",
     "review", "desk", "team", "as", "with", "and", "then", "also", "please",
-    "once", "when", "if", "after", "matches", "triggers", "fires", "applies",
-    "holds", "rule",
+    "we", "you", "should", "must", "will",
+    "once", "when", "whenever", "if", "after", "matches", "match", "triggers",
+    "fires", "applies", "holds", "hold", "all", "both", "two", "three", "four",
+    "five", "six", "conditions", "things", "they", "those", "are", "is", "met",
+    "rule",
 ))
 
 
@@ -293,18 +304,25 @@ def _parse_outcome_and_stop(segments: list[str]) -> tuple[dict[str, Any], bool]:
     return {"decision": decision, "reason": reason, "freeze": freeze}, stop
 
 
-_LEADING_DECISION_RE = re.compile(r"^(?:please\s+)?(?:approve|hold|decline)\b", re.IGNORECASE)
+_LEADING_DECISION_RE = re.compile(
+    r"^(?:(?:please|(?:we|you)(?:\s+(?:should|must|will))?)\s+)?(?:approv(?:e|es)|hold(?:s)?|declin(?:e|es))\b",
+    re.IGNORECASE,
+)
 _COND_CONNECTOR_RE = re.compile(
     r"\b(?:whenever|when|if|where|provided(?:\s+that)?|in\s+case)\b",
     re.IGNORECASE,
 )
 _LEADING_COND_INTRO_RE = re.compile(
     r"^(?:whenever|when|if|where|provided(?:\s+that)?|in\s+case"
-    r"|(?:for|on)\s+(?:any|every|each|a|an)\s+(?:event|payment|transaction|transfer)\s+(?:where|when|if))\s+",
+    r"|(?:for|on)\s+(?:any|every|each|a|an)\s+(?:event|payment|transaction|transfer)\s+(?:where|when|if)"
+    r"|look\s+for(?=\s+(?:all|any|both|either|\d+|two|three|four|five|six)\b))\s+",
     re.IGNORECASE,
 )
 _TRAILING_OUTCOME_START_RE = re.compile(
-    r"(?:,\s*then\s+|,\s*|;\s*then\s+|;\s*|\s+then\s+|:\s*)(?=(?:please\s+)?(?:approv(?:e|es|ing|ed)|hold(?:s|ing)?|declin(?:e|es|ing|ed))\b)",
+    r"(?:[.;]\s*(?:(?:whenever|when|if|once)\s+(?:all(?:\s+\w+)?|both|that|this|they|it|those(?:\s+conditions)?)\s+"
+    r"(?:hold|holds|matches|match|are\s+met|is\s+met|apply|applies)\s*,\s*(?:then\s+)?|(?:then\s+)?)"
+    r"|,\s*then\s+|,\s*|;\s*then\s+|;\s*|\s+then\s+|:\s*)"
+    r"(?=(?:(?:please|(?:we|you)(?:\s+(?:should|must|will))?)\s+)?(?:approv(?:e|es|ing|ed)|hold(?:s|ing)?|declin(?:e|es|ing|ed))\b)",
     re.IGNORECASE,
 )
 
@@ -460,11 +478,24 @@ def _protect_phrase_internals(s: str) -> str:
     )
 
     # 5. Protect scalar value lists after "one of" / "none of" / "contains any"
+    enum_alts = "|".join(
+        re.escape(k).replace(r"\ ", r"\s+")
+        for k in sorted(
+            {
+                *_ALL_PLAIN_ENUMS.keys(),
+                "60 __or__ more",
+                "aged 60 __or__ more",
+                "60 __or__ older",
+                "aged 60 __or__ older",
+            },
+            key=len,
+            reverse=True,
+        )
+    )
     scalar_item = (
-        r"(?:(?:the\s+(?:number|integer|string|text|boolean)\s+)?(?:-?\d+|true|false|null|__qstr_[a-z]+__)"
-        r"|npsb|beftn|rtgs|internal|online|pos|point\s+of\s+sale|a\s+point\s+of\s+sale"
-        r"|student|salaried|business|elderly|expat[ -]family|general"
-        r"|18-25|26-35|36-45|46-59|60\+|fraud|legit)"
+        rf"(?:(?:the\s+(?:number|integer|string|text|boolean)\s+)(?:-?\d+(?![\w+-])|true|false|null|__qstr_[a-z]+__)"
+        rf"|{enum_alts}"
+        rf"|(?:-?\d+(?![\w+-])|true\b|false\b|null\b|__qstr_[a-z]+__))"
     )
     list_intro_re = re.compile(
         rf"(\b(?:one\s+of|none\s+of|not\s+one\s+of|neither\s+of|contains\s+any(?:\s+of)?)"
@@ -601,16 +632,17 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
 
     original = s
 
-    # 2. Age band "60 or more" special enum before numeric bounds
-    m_age60 = re.search(
-        r"^(.*?\b(?:aged|age[ -](?:band|group|bracket|range))\b.*?)\b(?:is\s+|equals?\s+)?(60\s+__or__\s+(?:more|older)|60\+)(.*)$",
-        s,
-        flags=re.IGNORECASE,
-    )
-    if m_age60 and not m_age60.group(3).strip(" ,;."):
-        subj = (m_age60.group(1) + " " + m_age60.group(3)).strip()
-        fact = _ground_or_fail(subj, original, "event.customer.age_band")
-        return {"fact": fact, "op": "eq", "value": "60+"}
+    # 2. Age band "60 or more" special enum before numeric bounds (only when not a list membership check)
+    if "__lsep__" not in s and not re.search(r"\b(?:one|none|not\s+one|neither)\s+of\b", s, flags=re.IGNORECASE):
+        m_age60 = re.search(
+            r"^(.*?\b(?:aged|age[ -](?:band|group|bracket|range))\b.*?)\b(?:is\s+|equals?\s+)?(60\s+__or__\s+(?:more|older)|60\+)(.*)$",
+            s,
+            flags=re.IGNORECASE,
+        )
+        if m_age60 and not m_age60.group(3).strip(" ,;."):
+            subj = (m_age60.group(1) + " " + m_age60.group(3)).strip()
+            fact = _ground_or_fail(subj, original, "event.customer.age_band")
+            return {"fact": fact, "op": "eq", "value": "60+"}
 
     # 3. Pre-mark intrinsic feature filters (10000 on 60m device count, 100 on 10m card count)
     # ONLY when a history window is present so direct "the amount is at least 10000 Taka" is untouched!
@@ -853,7 +885,7 @@ _BRIDGE_WORDS = (
 )
 _AND_SEP_RE = re.compile(rf"(?:\s*[,;]\s*and\s+|\s+and\s+){_BRIDGE_WORDS}", re.IGNORECASE)
 _OR_SEP_RE = re.compile(r"(?:\s*[,;]\s*or\s+|\s+or\s+)", re.IGNORECASE)
-_COMMA_OR_SEMI_RE = re.compile(r"\s*[,;]\s*(?!(?:and|or)\b)", re.IGNORECASE)
+_COMMA_OR_SEMI_RE = re.compile(r"\s*[,;](?!\s*(?:and|or)\b)\s*", re.IGNORECASE)
 
 
 def _spoken_int(raw: str | None) -> int | None:

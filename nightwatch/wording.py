@@ -33,14 +33,14 @@ PAYMENTS = {"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY"}
 LATEST = r"\b(?:last|latest|prior|previous|preceding|most recent|recent|earlier|previously|before this one)\b"
 PAYEE = r"\b(?:payees?|recipients?|counterpart(?:y|ies)|receivers?|destinations?|beneficiar(?:y|ies))\b|\baccount receiving\b|\breceiving account\b"
 CUSTOMER = r"\b(?:customers?|clients?|persons?|people|individuals?|users?)\b"
-MEMO = r"\b(?:memos?|notes?|messages?|narrations?|remarks?|descriptions? of payments?)\b"
+MEMO = r"\b(?:memos?|notes?|messages?|narrations?|remarks?|descriptions? of payments?|free text)\b"
 FAIL = r"\b(?:failed|unsuccessful|failure|rejected|unsuccessfully|failed to|didn't succeed|did not succeed)\b|\bsuccess\b.{0,15}\bfalse\b"
 DISTINCT = r"\b(?:distinct|unique|different|separate)\b"
 TOTAL = r"\b(?:sum|summed|total|totalled|combined|cumulative|altogether|aggregate|added together)\b|\bhow much\b"
 MAXIMUM = r"\b(?:maximum|max|largest|biggest|highest|greatest|most expensive|single largest)\b"
 WINDOW = re.compile(r"(?<![\w\d-])(\d+)\s*(?:-\s*)?(?:minutes?|mins?)\b")
 INCLUDE = r"\b(?:includ\w*|count\w*|with|plus|also|along with|taking into account)\s+(?:(?:the|this|that|our)\s+)?(?:(?:current|present|ongoing)\b|this\s+(?:one|event|payment|transaction|transfer|cash[ -]?out|charge|attempt|bill)\b)|\b(?:even |also )?(?:this|current|present) (?:(?:one|event|payment|transaction|transfer|cash[ -]?out|charge|attempt|bill) )?(?:itself|included|counts|contributes|counted|is included|is counted|as well|too|also)\b|\bthis one (?:too|included|as well|also)\b|\bitself included\b"
-EXCLUDE = r"\b(?:exclud\w*|without|except|omit\w*|not (?:including|counting)|leaving (?:out|aside))\s+(?:the\s+)?(?:current|present|this)\b|\b(?:current|present|this) (?:\w+ ){0,2}(?:excluded|does not count|is not counted|doesn't count|does not contribute)\b"
+EXCLUDE = r"\b(?:exclud\w*|without(?:\s+(?:including|counting))?|except|omit\w*|not\s+(?:including|counting)|leaving\s+(?:out|aside))\s+(?:the\s+)?(?:current|present|this)\b|\b(?:current|present|this) (?:\w+ ){0,2}(?:excluded|does not count|is not counted|doesn't count|does not contribute)\b"
 
 
 def sources(s: str) -> set[str]:
