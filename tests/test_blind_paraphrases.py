@@ -1440,6 +1440,33 @@ BLIND_CASES = [
         "then": {"decision": "DECLINE", "reason": "MULE_ACTIVITY", "freeze": True},
         "stop": True,
     },
+    {
+        "id": "B-96",
+        "text": "If either the amount sent to this payee is at least 50000 Taka, the amount paid at the merchant is more than 20000 Taka, or the amount cashed out through the MFS agent is 15000 Taka or more, hold it for the analysts as mule activity, and keep checking the rest.",
+        "when": {
+            "any": [
+                {"fact": "event.amount", "op": "gte", "value": 50000},
+                {"fact": "event.amount", "op": "gt", "value": 20000},
+                {"fact": "event.amount", "op": "gte", "value": 15000},
+            ]
+        },
+        "then": {"decision": "HOLD", "reason": "MULE_ACTIVITY", "freeze": False},
+        "stop": False,
+    },
+    {
+        "id": "B-97",
+        "text": "When four conditions hold: the card used on this card payment is \"CARD-77\", the device used for this transfer to the payee is \"DEV-88\", the MFS agent where this cash-out happened is \"AG-99\", and the customer who owns this account is not equal to \"C-VIP\", decline it as card testing, and don't check any further rules.",
+        "when": {
+            "all": [
+                {"fact": "event.card_id", "op": "eq", "value": "CARD-77"},
+                {"fact": "event.device_id", "op": "eq", "value": "DEV-88"},
+                {"fact": "event.agent_id", "op": "eq", "value": "AG-99"},
+                {"fact": "event.customer.id", "op": "neq", "value": "C-VIP"},
+            ]
+        },
+        "then": {"decision": "DECLINE", "reason": "CARD_TESTING", "freeze": False},
+        "stop": True,
+    },
 ]
 
 
