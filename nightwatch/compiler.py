@@ -431,6 +431,15 @@ def _protect_phrase_internals(s: str) -> str:
         s,
         flags=re.IGNORECASE,
     )
+    # Protect comma-introduced historical window clauses like ", in the last 90 minutes is at least 1"
+    s = re.sub(
+        r",\s*((?:in|over|during)\s+the\s+(?:last\s+|past\s+|previous\s+)?\d+\s*(?:-\s*)?(?:minutes?|mins?)"
+        r"(?:\s+before\s+(?:this|the)\s+(?:event|one|payment|transfer|transaction|cash[ -]?out|charge))?(?:\s+ending\s+now)?)"
+        r"(?=\s*(?:,|\b(?:is|are|was|were|equals?|contains?|does|do|did|differs?)\b))",
+        r" __pcomma__ \1",
+        s,
+        flags=re.IGNORECASE,
+    )
     s = re.sub(r",\s*(ignoring\s+case)\b", r" __pcomma__ \1", s, flags=re.IGNORECASE)
     s = re.sub(
         r",\s*(which\s+is\s+(?:always|never)\s+(?:true|false))\b",
@@ -596,15 +605,67 @@ _EMPTY_ANY_RE = re.compile(
 )
 
 _INTRINSIC_BIG_RE = re.compile(
-    r"\b(?:for\s+amounts?\s+of|of|for|with\s+amounts?(?:\s+of)?|whose\s+(?:event\.)?amount\s+is)\s+"
-    r"(?:at\s+least\s+10000(?:\s+taka)?|10000(?:\s+taka)?\s+__or__\s+more)\b",
+    r"\b(?:for\s+amounts?\s+of|of\s+amounts?(?:\s+of)?|of|for|with\s+(?:an?\s+)?amounts?(?:\s+of)?|whose\s+(?:event\.)?amount\s+is)\s+"
+    r"(?:at\s+least\s+10000(?:\s*taka)?|10000(?:\s*taka)?\s+__or__\s+more)(?!\s*(?:-\s*)?(?:minutes?|mins?|hours?|days?|times?)\b)\b",
     re.IGNORECASE,
 )
 _INTRINSIC_SMALL_RE = re.compile(
-    r"\b(?:for\s+amounts?\s+of|of|for|with\s+amounts?(?:\s+of)?|whose\s+(?:event\.)?amount\s+is)\s+"
-    r"(?:at\s+most\s+100(?:\s+taka)?|no\s+more\s+than\s+100(?:\s+taka)?|100(?:\s+taka)?\s+__or__\s+less)\b",
+    r"\b(?:for\s+amounts?\s+of|of\s+amounts?(?:\s+of)?|of|for|with\s+(?:an?\s+)?amounts?(?:\s+of)?|whose\s+(?:event\.)?amount\s+is)\s+"
+    r"(?:at\s+most\s+100(?:\s*taka)?|no\s+more\s+than\s+100(?:\s*taka)?|100(?:\s*taka)?\s+__or__\s+less)(?!\s*(?:-\s*)?(?:minutes?|mins?|hours?|days?|times?)\b)\b",
     re.IGNORECASE,
 )
+_INTRINSIC_ANY_AMOUNT_FILTER_RE = re.compile(
+    r"\b(?:for\s+amounts?\s+of|of\s+amounts?(?:\s+of)?|of|for|with\s+(?:an?\s+)?amounts?(?:\s+of)?|whose\s+(?:event\.)?amount\s+is)\s+"
+    r"(?:(?:at\s+least|at\s+most|no\s+more\s+than|(?:more|greater|higher|less|fewer|lower)\s+than|equals?|equal\s+to)\s+-?\d+(?:\s*taka)?(?!\s*(?:-\s*)?(?:minutes?|mins?|hours?|days?|times?)\b)"
+    r"|-?\d+(?:\s*taka)?(?!\s*(?:-\s*)?(?:minutes?|mins?|hours?|days?|times?)\b)\s+__or__\s+(?:more|greater|higher|less|fewer|lower)"
+    r"|-?\d+\s*taka)\b",
+    re.IGNORECASE,
+)
+
+_OUTER_COMPARISON_RE = re.compile(
+    r"\b(?:(?:is|are|was|were)\s+(?:(?:missing|absent)\s+__or__\s+null|null\s+__or__\s+(?:missing|absent)|missing|absent)"
+    r"|contains\s+any|(?:one|none|not\s+one|neither)\s+of"
+    r"|equals?|(?:is|are|was|were)\s+(?:not\s+)?equal(?:\s+to)?|(?:does|do|did)\s+not\s+equal"
+    r"|(?:is|are|was|were)\s+(?:something|anything)\s+other\s+than|(?:differs?|differed)\s+from|(?:is|are|was|were)\s+different\s+from"
+    r"|at\s+least|at\s+most|no\s+more\s+than|(?:more|greater|higher|less|fewer|lower)\s+than"
+    r"|__or__\s+(?:more|greater|higher|less|fewer|lower))\b",
+    re.IGNORECASE,
+)
+
+_AGGREGATE_OR_MEASURE_PREFIX_RE = re.compile(
+    r"^(?:whether\b|(?:the\s+)?(?:total|sum|combined|number|count|largest|biggest|maximum|max|minimum|min"
+    r"|smallest|median|average|mean|memo|full\s+minutes|whole\s+minutes|minutes|how\s+many|how\s+much)\b)"
+    r"|\bearlier\s+(?:transfers?|payments?|outgoing|mfs|card|bill|logins?|cash[ -]?outs?)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_inverted_boolean_subject(subject: str, fact: str) -> bool:
+    s = _restore_phrase_internals(subject).lower()
+    if fact == "counterparty.is_new":
+        if has(s, r"\b(?:not|isn't|wasn't|aren't)\s+(?:a\s+)?new\b"):
+            return True
+        if has(s, r"\b(?:never|not\s+(?:been\s+)?paid|hasn't\s+(?:been\s+)?paid|haven't\s+(?:been\s+)?paid|hadn't\s+(?:been\s+)?paid|unfamiliar|first[ -]time|new)\b"):
+            return False
+        return has(
+            s,
+            r"\b(?:already\s+(?:been\s+)?paid|paid\s+(?:this\s+payee\s+)?before|paid\s+previously"
+            r"|previously\s+paid|paid\s+in\s+the\s+past|(?:has|have|had)\s+(?:already\s+)?(?:been\s+)?paid"
+            r"|been\s+paid\s+before|known\s+payee|existing\s+payee|familiar\s+payee)\b",
+        )
+    if fact == "event.success":
+        return has(s, r"\b(?:failed|unsuccessful|did\s+not\s+(?:succeed|work)|didn't\s+(?:succeed|work)|without\s+(?:any\s+)?success)\b")
+    return False
+
+
+def _adjust_boolean_polarity(subject: str, fact: str, op: str, val: Any) -> Any:
+    if not _is_inverted_boolean_subject(subject, fact):
+        return val
+    if op in ("eq", "neq") and type(val) is bool:
+        return not val
+    if op in ("in", "not_in") and isinstance(val, list):
+        return [not x if type(x) is bool else x for x in val]
+    return val
 
 _BOUND_PATTERNS = (
     ("gte", re.compile(r"\bat\s+least\s+(?:the\s+(?:number|integer)\s+)?(-?\d+)(?:\s*(taka|%|percent|minutes?|mins?|days?|times?|hours?))?(?:\s+ago)?\b", re.IGNORECASE)),
@@ -632,27 +693,47 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
 
     original = s
 
-    # 2. Age band "60 or more" special enum before numeric bounds (only when not a list membership check)
-    if "__lsep__" not in s and not re.search(r"\b(?:one|none|not\s+one|neither)\s+of\b", s, flags=re.IGNORECASE):
+    # 2. Age band "60 or more" / "60+" special enum before numeric bounds (only when not a list membership check)
+    if (
+        "__lsep__" not in s
+        and not re.search(r"\b(?:one|none|not\s+one|neither)\s+of\b", s, flags=re.IGNORECASE)
+        and re.search(r"\b(?:aged|age[ -]?(?:band|group|bracket|range))\b", s, flags=re.IGNORECASE)
+        and not re.search(r"\b(?:days?|minutes?|mins?|hours?|taka|amount|account\s+age|inactive|dormant|balance)\b", s, flags=re.IGNORECASE)
+    ):
         m_age60 = re.search(
-            r"^(.*?\b(?:aged|age[ -](?:band|group|bracket|range))\b.*?)\b(?:is\s+|equals?\s+)?(60\s+__or__\s+(?:more|older)|60\+)(.*)$",
+            r"^(.*?)\s+"
+            r"(?P<op>(?:is|are|was|were)\s+not\s+equal(?:\s+to)?|(?:does|do|did)\s+not\s+equal"
+            r"|(?:is|are|was|were)\s+(?:something|anything)\s+other\s+than|(?:differs?|differed)\s+from"
+            r"|(?:is|are|was|were)\s+different\s+from|(?:is|are|was|were)\s+not"
+            r"|equals?|(?:is|are|was|were)\s+equal\s+to|(?:is|are|was|were))\s+"
+            r"(?P<aged>aged\s+|in\s+(?:the\s+)?)?(?:60\s+__or__\s+(?:more|older)|60\+|at\s+least\s+60)"
+            r"(?:\s+(?:age[ -](?:band|group|bracket|range)|years?\s+old))?\s*$",
             s,
             flags=re.IGNORECASE,
         )
-        if m_age60 and not m_age60.group(3).strip(" ,;."):
-            subj = (m_age60.group(1) + " " + m_age60.group(3)).strip()
-            fact = _ground_or_fail(subj, original, "event.customer.age_band")
-            return {"fact": fact, "op": "eq", "value": "60+"}
+        if m_age60:
+            op_txt = m_age60.group("op").lower()
+            is_neq = bool(re.search(r"\b(?:not|other\s+than|differs?|differed|different)\b", op_txt))
+            subj = m_age60.group(1).strip()
+            if m_age60.group("aged"):
+                subj_for_ground = f"{subj} {m_age60.group('aged').strip()}"
+            else:
+                subj_for_ground = subj
+            fact = _ground_or_fail(subj_for_ground, original, "event.customer.age_band")
+            return {"fact": fact, "op": "neq" if is_neq else "eq", "value": "60+"}
 
-    # 3. Pre-mark intrinsic feature filters (10000 on 60m device count, 100 on 10m card count)
-    # ONLY when a history window is present so direct "the amount is at least 10000 Taka" is untouched!
-    if re.search(r"\b(?:60|10)\s*(?:-\s*)?(?:minutes?|mins?)\b", s, flags=re.IGNORECASE):
+    # 3. Pre-mark intrinsic feature amount filters whenever a history window is present
+    # and an outer comparison still remains after removing the intrinsic filter.
+    if re.search(r"(?<![\w\d-])\d+\s*(?:-\s*)?(?:minutes?|mins?)\b", s, flags=re.IGNORECASE):
         s_big = _INTRINSIC_BIG_RE.sub(" intrinsic_big ", s, count=1)
-        if s_big != s:
+        if s_big != s and _OUTER_COMPARISON_RE.search(s_big):
             s = s_big
         s_small = _INTRINSIC_SMALL_RE.sub(" intrinsic_small ", s, count=1)
-        if s_small != s:
+        if s_small != s and _OUTER_COMPARISON_RE.search(s_small):
             s = s_small
+        s_other = _INTRINSIC_ANY_AMOUNT_FILTER_RE.sub(" intrinsic_other_filter ", s, count=1)
+        if s_other != s and _OUTER_COMPARISON_RE.search(s_other):
+            s = s_other
 
     # 4. is_missing
     m_miss = re.search(
@@ -706,7 +787,7 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
     )
     if m_notin:
         fact = _ground_or_fail(m_notin.group(1), original)
-        vals = _parse_value_list(m_notin.group(2), literals)
+        vals = _adjust_boolean_polarity(m_notin.group(1), fact, "not_in", _parse_value_list(m_notin.group(2), literals))
         return {"fact": fact, "op": "not_in", "value": vals}
 
     m_in = re.search(
@@ -716,7 +797,7 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
     )
     if m_in:
         fact = _ground_or_fail(m_in.group(1), original)
-        vals = _parse_value_list(m_in.group(2), literals)
+        vals = _adjust_boolean_polarity(m_in.group(1), fact, "in", _parse_value_list(m_in.group(2), literals))
         return {"fact": fact, "op": "in", "value": vals}
 
     # 8. Numeric boundaries (gte, lte, gt, lt) — either predicate or embedded quantifier
@@ -741,15 +822,18 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
         fact = _ground_or_fail(subj, original)
         return {"fact": fact, "op": op, "value": num_val}
 
-    # 9. Explicit neq ("is not equal to", "does not equal", "is something other than", "differs from")
+    # 9. Explicit neq ("is not equal to", "does not equal", "is something other than", "differs from", "is not named/called")
     m_neq = re.search(
-        r"^(.*)\s+(?:(?:is|are|was|were)\s+not\s+equal(?:\s+to)?|(?:does|do|did)\s+not\s+equal|(?:is|are|was|were)\s+(?:something|anything)\s+other\s+than|(?:differs?|differed)\s+from|(?:is|are|was|were)\s+different\s+from)\s+(.+)$",
+        r"^(.*)\s+(?:(?:is|are|was|were)\s+not\s+equal(?:\s+to)?|(?:does|do|did)\s+not\s+equal"
+        r"|(?:is|are|was|were)\s+(?:something|anything)\s+other\s+than|(?:differs?|differed)\s+from"
+        r"|(?:is|are|was|were)\s+different\s+from|(?:is|are|was|were)\s+not\s+(?:named|called))\s+(.+)$",
         s,
         flags=re.IGNORECASE,
     )
     if m_neq:
         val, implied = _parse_scalar_token(m_neq.group(2), literals)
         fact = _ground_or_fail(m_neq.group(1), original, implied)
+        val = _adjust_boolean_polarity(m_neq.group(1), fact, "neq", val)
         return {"fact": fact, "op": "neq", "value": val}
 
     # 10. Explicit eq ("equals X", "is equal to X")
@@ -761,31 +845,34 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
     if m_eq_word:
         val, implied = _parse_scalar_token(m_eq_word.group(2), literals)
         fact = _ground_or_fail(m_eq_word.group(1), original, implied)
+        val = _adjust_boolean_polarity(m_eq_word.group(1), fact, "eq", val)
         return {"fact": fact, "op": "eq", "value": val}
 
     # 11. Domain plain-word phrases before generic "is X"
     # 11a. Implicit booleans (e.g. "it's a transfer to a payee they have never paid before")
+    # Never fire on incomplete aggregate/measure/whether noun phrases!
     s_restored = _restore_phrase_internals(s).lower()
-    if has(s_restored, r"\b(?:payees?|recipients?|counterpart(?:y|ies))\b"):
-        if has(s_restored, r"\b(?:never\s+(?:been\s+)?paid|has\s+not\s+paid|haven't\s+paid|hasn't\s+paid|first[ -]time\s+payee)\b") or re.search(r"\bpayee\s+(?:is|was)\s+new\b", s_restored):
-            return {"fact": "counterparty.is_new", "op": "eq", "value": True}
-        if has(s_restored, r"\b(?:already\s+paid|paid\s+(?:this\s+payee\s+)?before|previously\s+paid|paid\s+in\s+the\s+past)\b") or re.search(r"\bpayee\s+(?:is|was)\s+not\s+new\b", s_restored):
-            return {"fact": "counterparty.is_new", "op": "eq", "value": False}
-        if has(s_restored, r"\bconfirmed\b") and has(s_restored, r"\bfraud(?:ster|ulent)?\b"):
-            neg = has(s_restored, r"\b(?:not|never|hasn't|haven't)\b")
-            return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": not neg}
+    if not _AGGREGATE_OR_MEASURE_PREFIX_RE.search(s_restored):
+        if has(s_restored, r"\b(?:payees?|recipients?|counterpart(?:y|ies))\b"):
+            if has(s_restored, r"\b(?:never\s+(?:been\s+)?paid|has\s+not\s+paid|haven't\s+paid|hasn't\s+paid|first[ -]time\s+payee)\b") or re.search(r"\bpayee\s+(?:is|was)\s+new\b", s_restored):
+                return {"fact": "counterparty.is_new", "op": "eq", "value": True}
+            if has(s_restored, r"\b(?:already\s+(?:been\s+)?paid|paid\s+(?:this\s+payee\s+)?before|previously\s+paid|paid\s+in\s+the\s+past)\b") or re.search(r"\bpayee\s+(?:is|was)\s+not\s+new\b", s_restored):
+                return {"fact": "counterparty.is_new", "op": "eq", "value": False}
+            if has(s_restored, r"\bconfirmed\b") and has(s_restored, r"\bfraud(?:ster|ulent)?\b"):
+                neg = has(s_restored, r"\b(?:not|never|hasn't|haven't)\b")
+                return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": not neg}
 
-    if has(s_restored, r"\b(?:usual|home)\s+(?:city|district|place|location|area|geo)\b") and not re.search(r"__qstr_[a-z]+__", s_restored):
-        if has(s_restored, r"\b(?:not\s+(?:made|located|in|at)|outside|away\s+from|differs?|different\s+from)\b"):
-            return {"fact": "txn.geo_is_home", "op": "eq", "value": False}
-        if has(s_restored, r"\b(?:made\s+in|happened\s+in|located\s+in|in\s+the\s+customer's|matches|same\s+as)\b"):
-            return {"fact": "txn.geo_is_home", "op": "eq", "value": True}
+        if has(s_restored, r"\b(?:usual|home)\s+(?:city|district|place|location|area|geo)\b") and not re.search(r"__qstr_[a-z]+__", s_restored):
+            if has(s_restored, r"\b(?:not\s+(?:made|located|in|at)|outside|away\s+from|differs?|different\s+from)\b"):
+                return {"fact": "txn.geo_is_home", "op": "eq", "value": False}
+            if has(s_restored, r"\b(?:made\s+in|happened\s+in|located\s+in|in\s+the\s+customer's|matches|same\s+as)\b"):
+                return {"fact": "txn.geo_is_home", "op": "eq", "value": True}
 
-    if has(s_restored, r"\blog(?:in|ged\s+in)\b") and not has(s_restored, r"\b(?:minutes?|mins?|times?|count|number|earlier)\b"):
-        if has(s_restored, r"\b(?:did\s+not|didn't)\s+(?:succeed|work)\b|\bfailed\b|\bunsuccessful\b"):
-            return {"fact": "event.success", "op": "eq", "value": False}
-        if has(s_restored, r"\b(?:succeeded|worked|was\s+successful)\b"):
-            return {"fact": "event.success", "op": "eq", "value": True}
+        if has(s_restored, r"\blog(?:in|ged\s+in)\b") and not has(s_restored, r"\b(?:minutes?|mins?|times?|count|number|earlier)\b"):
+            if has(s_restored, r"\b(?:did\s+not|didn't)\s+(?:succeed|work)\b|\bfailed\b|\bunsuccessful\b|\bwithout\s+(?:any\s+)?success\b|\bwithout\s+succeeding\b"):
+                return {"fact": "event.success", "op": "eq", "value": False}
+            if has(s_restored, r"\b(?:succeeded|worked|was\s+successful)\b"):
+                return {"fact": "event.success", "op": "eq", "value": True}
 
     # 11b. Domain enum phrases ("the transfer was sent by RTGS", "the customer is in the business segment", "the card payment was made at a point of sale")
     m_rail = re.search(
@@ -799,12 +886,30 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
         return {"fact": "event.rail", "op": "eq", "value": "INTERNAL"}
 
     m_seg = re.search(
-        r"^(.*?)\b(?:is|are|was|belongs\s+to)\s+(?:in\s+the\s+|an?\s+)?(student|salaried|business|elderly|expat[ -]family|expatriate\s+family|general)(?:\s+(?:segment|customers?|category|group))?\s*$",
+        r"^(.*?)\b(?P<neg>is\s+not|are\s+not|was\s+not|were\s+not|is|are|was|were|belongs\s+to)"
+        r"(?:\s+(?:made|sent|initiated|placed|done|paid))?"
+        r"(?:\s+(?:by|from|for))?"
+        r"\s+(?:in\s+the\s+|in\s+|the\s+|an?\s+)?"
+        r"(?P<seg>student|salaried|business|elderly|expat[ -]family|expatriate\s+family|general)"
+        r"(?:\s+(?:segment|customers?|clients?|category|group|class))?\s*$",
         s,
         flags=re.IGNORECASE,
     )
-    if m_seg and has(s_restored, r"\b(?:customer|segment|client|elderly|student|salaried|expat)\b"):
-        return {"fact": "event.customer.segment", "op": "eq", "value": _ENUM_SEGMENTS[m_seg.group(2).lower()]}
+    if (
+        m_seg
+        and has(s_restored, r"\b(?:customer|segment|client|elderly|student|salaried|expat)\b")
+        and not has(s_restored, r"\b(?:merchant|biller|memo)\b")
+    ):
+        op = "neq" if "not" in m_seg.group("neg").lower().split() else "eq"
+        return {"fact": "event.customer.segment", "op": op, "value": _ENUM_SEGMENTS[m_seg.group("seg").lower()]}
+
+    m_seg_active = re.match(
+        r"^(?:an?|the)\s+(?P<seg>student|salaried|business|elderly|expat[ -]family|expatriate\s+family|general)"
+        r"\s+(?:customer|client)\s+(?:made|sent|initiated|did|paid)\b",
+        s_restored,
+    )
+    if m_seg_active and not has(s_restored, r"\b(?:minutes?|mins?|earlier|count|number|total)\b"):
+        return {"fact": "event.customer.segment", "op": "eq", "value": _ENUM_SEGMENTS[m_seg_active.group("seg").lower()]}
 
     m_entry = re.search(
         r"^(.*?)\b(?:was\s+made|is\s+made|was\s+used|is\s+used|happened|is|was)\s+(?:at\s+)?(online|a\s+point\s+of\s+sale|point\s+of\s+sale|point-of-sale|pos)\s*$",
@@ -822,9 +927,9 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
     if m_age:
         return {"fact": "event.customer.age_band", "op": "eq", "value": _ENUM_AGE_BANDS[m_age.group(2).lower()]}
 
-    # 12. Copula eq: "<subject> is/was <scalar_or_enum>"
+    # 12. Copula eq: "<subject> is/was [named/called] <scalar_or_enum>"
     m_copula = re.search(
-        r"^(.*)\s+(?:is|are|was|were|came\s+from)\s+(.+)$",
+        r"^(.*)\s+(?:(?:is|are|was|were)\s+(?:named|called)|(?:is|are|was|were)|(?:came|comes)\s+from)\s+(.+)$",
         s,
         flags=re.IGNORECASE,
     )
@@ -834,6 +939,7 @@ def _parse_leaf(clause: str, literals: dict[str, str]) -> dict[str, Any]:
         if implied == "event.type" and re.fullmatch(r"(?:it|this|this\s+event|the\s+event|the\s+type\s+of\s+this\s+event|this\s+event's\s+type|the\s+event\s+type)", _restore_phrase_internals(subj_raw).lower()):
             return {"fact": "event.type", "op": "eq", "value": val}
         fact = _ground_or_fail(subj_raw, original, implied)
+        val = _adjust_boolean_polarity(subj_raw, fact, "eq", val)
         return {"fact": fact, "op": "eq", "value": val}
 
     # Check "it's <event_type>" contraction

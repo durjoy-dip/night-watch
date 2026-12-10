@@ -31,10 +31,21 @@ TYPE_WORDS = {
 
 PAYMENTS = {"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY"}
 LATEST = r"\b(?:last|latest|prior|previous|preceding|most recent|recent|earlier|previously|before this one)\b"
-PAYEE = r"\b(?:payees?|recipients?|counterpart(?:y|ies)|receivers?|destinations?|beneficiar(?:y|ies))\b|\baccount receiving\b|\breceiving account\b"
+PAYEE = (
+    r"\b(?:payees?|recipients?|counterpart(?:y|ies)|receivers?|destinations?|beneficiar(?:y|ies))\b"
+    r"|\baccount\s+receiving\b|\b(?:receiving|target|destination|credited)\s+account\b"
+    r"|\baccount\s+(?:to\s+which\s+(?:this|the)\s+(?:transfer|money|funds|payment)|(?:that\s+)?(?:this|the)\s+(?:transfer|money|funds|payment)\s+(?:is|was)\s+(?:being\s+)?sent\s+to|being\s+credited)\b"
+)
 CUSTOMER = r"\b(?:customers?|clients?|persons?|people|individuals?|users?)\b"
 MEMO = r"\b(?:memos?|notes?|messages?|narrations?|remarks?|descriptions? of payments?|free text)\b"
-FAIL = r"\b(?:failed|unsuccessful|failure|rejected|unsuccessfully|failed to|didn't succeed|did not succeed)\b|\bsuccess\b.{0,15}\bfalse\b"
+FAIL = (
+    r"\b(?:failed|unsuccessful|failure|rejected|unsuccessfully|failed\s+to"
+    r"|didn't\s+succeed|did\s+not\s+succeed|without\s+(?:any\s+)?success|without\s+succeeding"
+    r"|no\s+success|not\s+(?:been\s+)?successful|not\s+succeed(?:ed)?|never\s+succeeded"
+    r"|was(?:n't|\s+not)\s+successful|were(?:n't|\s+not)\s+successful"
+    r"|could(?:n't|\s+not)\s+(?:log|sign)[ -]?in|unable\s+to\s+(?:log|sign)[ -]?in)\b"
+    r"|\bsuccess\b.{0,15}\bfalse\b"
+)
 DISTINCT = r"\b(?:distinct|unique|different|separate)\b"
 TOTAL = r"\b(?:sum|summed|total|totalled|combined|cumulative|altogether|aggregate|added together)\b|\bhow much\b"
 MAXIMUM = r"\b(?:maximum|max|largest|biggest|highest|greatest|most expensive|single largest)\b"
@@ -53,6 +64,20 @@ def sources(s: str) -> set[str]:
 def history_window(s: str) -> int | None:
     times = WINDOW.findall(s)
     return int(times[0]) if times else None
+
+
+_UNPUBLISHED_GROUP_KEY_NOUNS = (
+    r"merchants?|stores?|shops?|vendors?"
+    r"|cit(?:y|ies)|districts?|places?|locations?|geos?|geograph(?:y|ies)|areas?"
+    r"|countr(?:y|ies)|nations?"
+    r"|(?:mfs\s+)?agents?"
+    r"|billers?|biller\s+categor(?:y|ies)|merchant\s+categor(?:y|ies)"
+    r"|banks?|rails?|networks?|entry\s+modes?"
+)
+
+
+def _has_unpublished_group_key(s: str) -> bool:
+    return has(s, rf"\b(?:same|this|current)\s+(?:particular\s+)?(?:{_UNPUBLISHED_GROUP_KEY_NOUNS})\b")
 
 
 def _group_keys(s: str) -> set[str]:
@@ -77,6 +102,22 @@ def _group_keys(s: str) -> set[str]:
 
 def _historical(s: str, minutes: int) -> str:
     from .facts import FEATURES
+
+    if _has_unpublished_group_key(s):
+        return unknown(s)
+    if has(
+        s,
+        r"\b(?:median|mean|average|avg|minimum|min|smallest|lowest|percentile|quartile|variance"
+        r"|standard\s+deviation|std\s*dev|mode|ratio|proportion|percentage|earliest|oldest)\b",
+    ):
+        return unknown(s)
+    if has(
+        s,
+        r"\bintrinsic_other_filter\b|__qstr_[a-z]+__"
+        r"|\b(?:npsb|beftn|rtgs|internal|online|point[ -]of[ -]sale|pos|fraudster|confirmed\s+fraud"
+        r"|elderly|salaried|student|expat)\b",
+    ):
+        return unknown(s)
 
     events = sources(s)
     candidate_keys = _group_keys(s)
@@ -106,6 +147,11 @@ def _historical(s: str, minutes: int) -> str:
     # The desk sometimes says that an account "sent N Taka in total".
     if aggregate == "count" and has(s, r"\b(?:worth of|worth in|value of (?:all|the earlier)|amount (?:sent|spent|paid) (?:in|on))\b"):
         aggregate = "sum"
+    if aggregate == "count" and has(s, r"\bamount\b") and not has(
+        s,
+        r"\b(?:number|count|how\s+many|times|intrinsic_small|intrinsic_big)\b",
+    ):
+        return unknown(s)
 
     predicate = ""
     if has(s, FAIL):
@@ -157,8 +203,18 @@ def ground(s: str, original: str) -> str:
         and not (has(original, r"\bdays?\b") and not has(original, r"\b(?:minutes?|mins?)\b"))
     )
     if has(s, MEMO):
-        if previous and (has(s, TYPE_WORDS["TRANSFER"]) or has(s, TYPE_WORDS["MFS_CASHOUT"])):
-            return "f.last_out_memo" if has(s, TYPE_WORDS["MFS_CASHOUT"]) else "f.last_memo"
+        if previous:
+            if _has_unpublished_group_key(s):
+                return unknown(s)
+            memo_keys = _group_keys(s)
+            if memo_keys and "account_id" not in memo_keys:
+                return unknown(s)
+            memo_events = sources(s)
+            if memo_events == {"TRANSFER"}:
+                return "f.last_memo"
+            if memo_events == {"TRANSFER", "MFS_CASHOUT"}:
+                return "f.last_out_memo"
+            return unknown(s)
         return "event.memo"
     if (has(s, r"\bmethod|\bhow\b|\bmeans\b|\bmechanism\b|\bchannel\b") and has(s, r"\b(?:password|reset)\b")):
         return "f.last_reset_method" if previous else "event.method"
@@ -178,6 +234,8 @@ def ground(s: str, original: str) -> str:
             return "f.mins_since_fail" if has(s, FAIL) else "f.mins_since_login"
         if PAYMENTS <= sources(s):
             return "f.mins_since_out"
+        if has(s, r"\b(?:minutes?|mins?)\b.*\bsince\b"):
+            return unknown(s)
 
     if has(s, r"\b(?:percent(?:age)?|proportion|fraction|pct)\b|%") and has(s, r"\b(?:month|monthly|average|usual)\w*\b"):
         return "txn.amount_pct_of_monthly_avg"
@@ -191,7 +249,15 @@ def ground(s: str, original: str) -> str:
         return "counterparty.confirmed_fraud"
     if has(s, PAYEE) and has(s, r"\b(?:days|calendar days|how long)\b") and has(s, r"\b(?:first|initial|paid)\b"):
         return "counterparty.first_seen_days"
-    if has(s, PAYEE) and has(s, r"\b(?:new|never paid|never (?:been )?paid|never sent|unfamiliar|first[ -]time|paid before|paid previously|paid in the past|already paid|previously paid)\b"):
+    if has(s, r"\b(?:first|initial)\b") and has(s, r"\bdate\b") and has(s, PAYEE):
+        return "event.counterparty.first_seen"
+    if has(s, PAYEE) and has(
+        s,
+        r"\b(?:new|never\s+(?:been\s+)?paid|never\s+sent|unfamiliar|first[ -]time"
+        r"|paid\s+(?:this\s+payee\s+)?before|paid\s+previously|paid\s+in\s+the\s+past"
+        r"|already\s+(?:been\s+)?paid|previously\s+paid|(?:has|have|had)\s+(?:already\s+)?(?:been\s+)?paid"
+        r"|been\s+paid\s+before)\b",
+    ):
         return "counterparty.is_new"
     if has(s, r"\b(?:first|initial)\b") and has(s, r"\b(?:date|paid|payment|seen)\b") and has(s, PAYEE):
         return "event.counterparty.first_seen"
@@ -207,6 +273,13 @@ def ground(s: str, original: str) -> str:
         return "event.customer.id"
     if has(s, r"^(?:the\s+|this\s+)?(?:device|handset|phone)\s+used\b|\bwhich\s+(?:device|handset|phone)\b"):
         return "event.device_id"
+    if has(
+        s,
+        r"\b(?:entry[ -]mode|online|point[ -]of[ -]sale"
+        r"|(?:how|way|manner|method)\s+(?:in\s+which\s+|by\s+which\s+)?(?:the\s+|this\s+)?card\s+(?:was|is)\s+used"
+        r"|mode\s+of\s+(?:card\s+)?entry|card\s+entry(?:\s+mode)?)\b",
+    ):
+        return "event.entry_mode"
     if has(s, r"\bcard\s+(?:used|id|identifier|number)\b|\bwhich\s+card\b"):
         return "event.card_id"
     if has(s, r"^(?:the\s+|this\s+)?(?:mfs\s+)?agent\b|\bwhich\s+(?:mfs\s+)?agent\b"):
@@ -225,8 +298,6 @@ def ground(s: str, original: str) -> str:
         return "event.merchant.id"
     if has(s, r"\b(?:biller|bill)\b") and has(s, r"\b(?:category|type|kind)\b"):
         return "event.biller_category"
-    if has(s, r"\b(?:entry mode|online|point[ -]of[ -]sale|how (?:the |this )?card (?:was|is) used|mode of (?:card )?entry)\b"):
-        return "event.entry_mode"
     if has(s, r"\b(?:rail|network|payment channel|transfer route)\b") or (
         has(s, TYPE_WORDS["TRANSFER"]) and has(s, r"\bsent (?:by|over|via|through|on)\b")
     ):
@@ -238,10 +309,10 @@ def ground(s: str, original: str) -> str:
             r"|\bpayees?\b.{0,30}\b(?:saved|added|registered)\b",
         )
         prefix = "event.beneficiary." if beneficiary else "event.counterparty."
-        if has(s, r"\b(?:name|called|named)\b"):
-            return prefix + "name"
         if has(s, r"\bbank\b") and not has(s, r"\bbank account\b"):
             return prefix + "bank"
+        if has(s, r"\b(?:name|called|named)\b") or has(original, r"\b(?:is|are|was|were)\s+(?:not\s+)?(?:named|called)\b"):
+            return prefix + "name"
         return prefix + "account_id"
     if has(s, r"\b(?:salary|payroll|employer)\b") and has(s, r"\b(?:source|who|from|payer|paid|employer|pays|paying)\b"):
         return "event.source"
